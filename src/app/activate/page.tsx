@@ -71,7 +71,7 @@ export default function ActivatePage() {
           placeholder="..."
           value={spracheEingabe}
           onChange={(e) => setSpracheEingabe(e.target.value)}
-          style={{ padding: "12px", width: "100%", maxWidth: "300px", borderRadius: "8px", border: "1px solid #ccc", marginBottom: "20px", fontSize: "16px" }}
+          style={{ padding: "12px", width: "100%", maxWidth: "300px", borderRadius: "8px", border: "1px solid #ccc", marginBottom: "20px", fontSize: "16px", background: "#ffffff", color: "#1a1a1a", WebkitTextFillColor: "#1a1a1a", colorScheme: "light" }}
           onKeyDown={(e) => e.key === "Enter" && spracheFestlegen()}
         />
         <br />

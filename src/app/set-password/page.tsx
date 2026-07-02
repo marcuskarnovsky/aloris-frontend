@@ -15,8 +15,6 @@ export default function SetPasswordPage() {
 
   useEffect(() => {
     async function init() {
-      // Falls ein Einladungs-/Recovery-Link mit Token im Hash ankommt,
-      // Sitzung manuell aus dem Hash setzen, statt auf Auto-Erkennung zu warten.
       if (typeof window !== "undefined" && window.location.hash.includes("access_token")) {
         const params = new URLSearchParams(window.location.hash.substring(1));
         const access_token = params.get("access_token");
@@ -27,8 +25,6 @@ export default function SetPasswordPage() {
           if (setErr) {
             console.error("Sitzung konnte nicht gesetzt werden:", setErr.message);
           }
-          // Hash aus der URL entfernen, damit der Browser nicht erneut versucht,
-          // beim Reload eine veraltete/leere Session wiederherzustellen.
           window.history.replaceState(null, "", window.location.pathname);
         }
       }
@@ -113,7 +109,7 @@ export default function SetPasswordPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSetPassword()}
-              style={{ width: "100%", padding: "12px", marginBottom: "15px", borderRadius: "8px", border: "1px solid #ccc" }}
+              style={{ width: "100%", padding: "12px", marginBottom: "15px", borderRadius: "8px", border: "1px solid #ccc", background: "#ffffff", color: "#1a1a1a", WebkitTextFillColor: "#1a1a1a", colorScheme: "light" }}
             />
             <input
               type="password"
@@ -121,7 +117,7 @@ export default function SetPasswordPage() {
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && handleSetPassword()}
-              style={{ width: "100%", padding: "12px", marginBottom: "25px", borderRadius: "8px", border: "1px solid #ccc" }}
+              style={{ width: "100%", padding: "12px", marginBottom: "25px", borderRadius: "8px", border: "1px solid #ccc", background: "#ffffff", color: "#1a1a1a", WebkitTextFillColor: "#1a1a1a", colorScheme: "light" }}
             />
             <button
               type="button"

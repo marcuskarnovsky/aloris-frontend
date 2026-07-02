@@ -75,7 +75,8 @@ function StartPageInner() {
           placeholder={t(lang, "start_emailPlaceholder")}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          style={{ width: "100%", padding: "12px", marginBottom: "20px", borderRadius: "8px", border: "1px solid #ccc" }}
+          onKeyDown={(e) => e.key === "Enter" && handleCheckout()}
+          style={{ width: "100%", padding: "12px", marginBottom: "20px", borderRadius: "8px", border: "1px solid #ccc", background: "#ffffff", color: "#1a1a1a", WebkitTextFillColor: "#1a1a1a", colorScheme: "light" }}
         />
 
         <div style={{ display: "flex", gap: "10px", marginBottom: "25px" }}>

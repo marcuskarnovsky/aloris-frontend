@@ -9,16 +9,30 @@ const client = new OpenAI({
   baseURL: "https://aloris-projekt-resource.services.ai.azure.com/openai/v1/",
 });
 
-// Funktion für variable, subtile Hinweise auf das 1:1 Coaching
-function getSubtilerHinweis(): string {
-  const hinweise = [
-    "\n\n--- \n*Manchmal gewinnt ein Anliegen durch das direkte Gespräch an Klarheit. Falls du das Bedürfnis hast, tiefer zu blicken, begleite ich dich gerne auch in einem 1:1.*",
-    "\n\n--- \n*KI bietet gute Impulse, doch systemische Tiefe entfaltet sich oft im Dialog. Lass uns bei Gelegenheit schauen, ob wir dein Thema in einer persönlichen Session weiterführen.*",
-    "\n\n--- \n*Wenn wir hier an einen Punkt gelangen, der mehr Resonanz braucht, denk daran: Ein persönlicher Austausch kann oft Blockaden lösen, die im Text verborgen bleiben.*",
-    "\n\n--- \n*Dein Anliegen entwickelt sich. Wenn du das Gefühl hast, die KI reicht für den nächsten Schritt nicht aus, bin ich für ein tiefergehendes 1:1 Coaching bereit.*",
-    "\n\n--- \n*Systemische Dynamiken zeigen sich oft klarer im Gespräch. Wenn es für dich stimmig ist, können wir das gerne in einem Live-Format vertiefen.*"
-  ];
-  return hinweise[Math.floor(Math.random() * hinweise.length)];
+// Unsichtbare Marker (Zero-Width-Zeichen), um in der bereits gespeicherten
+// Nachrichten-Historie zu erkennen, wie oft und ob mit Buchungslink der
+// 1:1-Hinweis in DIESER Sitzung schon vorkam - ganz ohne eigene Datenbank-Spalte.
+const MARKER_OHNE_LINK = "\u200B";
+const MARKER_MIT_LINK = "\u200C";
+
+const BUCHUNGSLINK = "https://zeeg.me/marcuskarnovsky/20min";
+
+// Kurze, unterschiedliche Formulierungen OHNE Buchungslink
+const HINWEISE_OHNE_LINK = [
+  "\n\nManchmal hilft ein direktes Gespräch mehr als Worte im Chat – falls du magst, biete ich als Coach auch persönliche 1:1-Sessions an.",
+  "\n\nWenn du das Gefühl hast, hier tiefer gehen zu wollen: Ich begleite dich, Marcus, auch gerne in einem persönlichen Gespräch.",
+  "\n\nManche Themen entfalten sich am besten im direkten Austausch. Ich biete dafür auch persönliche Coaching-Sessions an.",
+  "\n\nFalls dich das Thema noch länger beschäftigt: Ein Gespräch mit mir persönlich kann manchmal schneller Klarheit bringen.",
+];
+
+// Kurze Formulierungen MIT Buchungslink
+const HINWEISE_MIT_LINK = [
+  `\n\nManchmal hilft ein direktes Gespräch mehr als Worte im Chat. Wenn du magst, kannst du hier ein kurzes, unverbindliches Kennenlerngespräch mit mir (Marcus) buchen: ${BUCHUNGSLINK}`,
+  `\n\nWenn du tiefer gehen möchtest: Ich biete auch persönliche 1:1-Sessions an. Hier kannst du ein kurzes Infogespräch buchen: ${BUCHUNGSLINK}`,
+];
+
+function waehleZufaellig(liste: string[]): string {
+  return liste[Math.floor(Math.random() * liste.length)];
 }
 
 // Findet die letzte Nachricht des Coachees (role: "user") im Verlauf
@@ -29,6 +43,33 @@ function getLastUserMessage(messages: any[]): string {
     }
   }
   return "";
+}
+
+// Zählt, wie viele 1:1-Hinweise in dieser Sitzung bereits vorkamen, ob der erste
+// davon einen Buchungslink enthielt, und wie viele Nachrichten seit dem letzten
+// Hinweis vergangen sind (für den Mindestabstand).
+function analysiereBisherigeHinweise(messages: any[]): {
+  anzahl: number;
+  ersterMitLink: boolean;
+  nachrichtenSeitLetztem: number;
+} {
+  let anzahl = 0;
+  let ersterMitLink = false;
+  let letzterIndex = -1;
+
+  messages.forEach((m: any, i: number) => {
+    if (m.role !== "assistant" || typeof m.content !== "string") return;
+    const hatOhne = m.content.includes(MARKER_OHNE_LINK);
+    const hatMit = m.content.includes(MARKER_MIT_LINK);
+    if (hatOhne || hatMit) {
+      if (anzahl === 0) ersterMitLink = hatMit;
+      anzahl++;
+      letzterIndex = i;
+    }
+  });
+
+  const nachrichtenSeitLetztem = letzterIndex === -1 ? Infinity : messages.length - 1 - letzterIndex;
+  return { anzahl, ersterMitLink, nachrichtenSeitLetztem };
 }
 
 // Ruhige Ausweich-Antworten, falls Azure die Anfrage aus Sicherheitsgründen blockiert
@@ -69,7 +110,6 @@ export async function POST(req: Request) {
     let vomFilterBlockiert = false;
 
     try {
-      // API-Aufruf an Azure OpenAI
       const completion = await client.chat.completions.create({
         model: "gpt-4o-2",
         messages: [
@@ -94,22 +134,39 @@ export async function POST(req: Request) {
       }
     }
 
-    // 1. Claude-Supervision: Systemische Qualität prüfen (überspringen bei Ausweich-Antwort,
-    // da diese bereits feststeht und nicht weiter geprüft werden muss)
     let finalReply = rawReply;
     if (!vomFilterBlockiert) {
       const lastUserMessage = getLastUserMessage(messages);
       finalReply = await refineWithClaude(rawReply, lastUserMessage);
     }
 
-    // 2. Subtile Hinweis-Logik:
-    if (messages.length >= 20) {
-      if (Math.random() < 0.15) {
-        finalReply += getSubtilerHinweis();
+    // 2. Subtile 1:1-Hinweis-Logik:
+    // - Nur bei deutschsprachigen Coachees
+    // - Nur innerhalb der aktuellen Sitzung (zählt bei "Gespräch neu starten" wieder bei 0)
+    // - Erst ab Nachricht 40, spätestens erzwungen bei Nachricht 60 (unregelmäßiger Zeitpunkt dazwischen)
+    // - Maximal 3 Hinweise pro Sitzung, mit Mindestabstand von 25 Nachrichten zwischen zwei Hinweisen
+    // - Buchungslink: immer beim allerersten Hinweis der Sitzung, danach nur noch selten (unregelmäßig)
+    const spracheText = (language || "").toString().toLowerCase();
+    const istDeutsch = spracheText.includes("deutsch") || spracheText.includes("german");
+
+    if (istDeutsch) {
+      const { anzahl, ersterMitLink, nachrichtenSeitLetztem } = analysiereBisherigeHinweise(messages);
+      const genugAbstand = nachrichtenSeitLetztem >= 25;
+      const nochNichtZuViele = anzahl < 3;
+      const imFenster = messages.length >= 40;
+      const zwangAbSechzig = messages.length >= 60 && anzahl === 0;
+
+      if (imFenster && nochNichtZuViele && genugAbstand) {
+        const zufallstreffer = Math.random() < 0.12;
+        if (zufallstreffer || zwangAbSechzig) {
+          const mitLink = anzahl === 0 ? true : Math.random() < 0.3;
+          const marker = mitLink ? MARKER_MIT_LINK : MARKER_OHNE_LINK;
+          const text = mitLink ? waehleZufaellig(HINWEISE_MIT_LINK) : waehleZufaellig(HINWEISE_OHNE_LINK);
+          finalReply += text + marker;
+        }
       }
     }
 
-    // Log in Supabase
     await supabase.from("chat_logs").insert({
       session_id: sessionId,
       messages: [...messages, { role: "assistant", content: finalReply }]

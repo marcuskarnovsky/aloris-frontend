@@ -8,6 +8,30 @@ import { IMPRESSUM_DE, IMPRESSUM_EN, DATENSCHUTZ_DE, DATENSCHUTZ_EN } from "@/li
 type Msg = { role: "user" | "assistant"; content: string };
 type LebensradAnlass = "onboarding" | "manuell" | "erinnerung";
 
+// Erkennt http(s)-Links in einem Text und macht sie antippbar,
+// ohne den restlichen Text zu verändern.
+function renderMitLinks(text: string, linkFarbe: string) {
+  const urlRegex = /(https?:\/\/[^\s]+)/g;
+  const teile = text.split(urlRegex);
+  // Bei split() mit einer Erfassungsgruppe liegen die gefundenen URLs
+  // immer an den ungeraden Positionen (1, 3, 5, ...) im Ergebnis-Array.
+  return teile.map((teil, i) =>
+    i % 2 === 1 ? (
+      
+        key={i}
+        href={teil}
+        target="_blank"
+        rel="noopener noreferrer"
+        style={{ color: linkFarbe, textDecoration: "underline", wordBreak: "break-all" }}
+      >
+        {teil}
+      </a>
+    ) : (
+      <span key={i}>{teil}</span>
+    )
+  );
+}
+
 export default function Page() {
   const [sprache, setSprache] = useState("");
   const [spracheEingabe, setSpracheEingabe] = useState("");
@@ -387,7 +411,7 @@ export default function Page() {
                     boxShadow: m.role === "assistant" ? "0 2px 10px rgba(0,0,0,0.05)" : "none",
                     lineHeight: "1.5"
                   }}>
-                    {m.content}
+                    {renderMitLinks(m.content, m.role === "user" ? "#cfe0da" : "#16302b")}
                   </div>
                 </div>
               ))}

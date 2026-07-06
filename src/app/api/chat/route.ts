@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { OpenAI } from "openai";
 import { buildSystemPrompt } from "@/lib/prompts";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { refineWithClaude } from "@/lib/llm/claudeRefiner";
+import * as Sentry from "@sentry/nextjs";
 
 const client = new OpenAI({
   apiKey: process.env.AZURE_OPENAI_API_KEY!,
@@ -110,6 +111,7 @@ export async function POST(req: Request) {
     let vomFilterBlockiert = false;
 
     try {
+      // API-Aufruf an Azure OpenAI
       const completion = await client.chat.completions.create({
         model: "gpt-4o-2",
         messages: [
@@ -134,6 +136,8 @@ export async function POST(req: Request) {
       }
     }
 
+    // 1. Claude-Supervision: Systemische Qualität prüfen (überspringen bei Ausweich-Antwort,
+    // da diese bereits feststeht und nicht weiter geprüft werden muss)
     let finalReply = rawReply;
     if (!vomFilterBlockiert) {
       const lastUserMessage = getLastUserMessage(messages);
@@ -144,14 +148,14 @@ export async function POST(req: Request) {
     // - Nur bei deutschsprachigen Coachees
     // - Nur innerhalb der aktuellen Sitzung (zählt bei "Gespräch neu starten" wieder bei 0)
     // - Erst ab Nachricht 40, spätestens erzwungen bei Nachricht 60 (unregelmäßiger Zeitpunkt dazwischen)
-    // - Maximal 3 Hinweise pro Sitzung, mit Mindestabstand von 25 Nachrichten zwischen zwei Hinweisen
+    // - Maximal 3 Hinweise pro Sitzung, mit Mindestabstand von 15 Nachrichten zwischen zwei Hinweisen
     // - Buchungslink: immer beim allerersten Hinweis der Sitzung, danach nur noch selten (unregelmäßig)
     const spracheText = (language || "").toString().toLowerCase();
     const istDeutsch = spracheText.includes("deutsch") || spracheText.includes("german");
 
     if (istDeutsch) {
       const { anzahl, ersterMitLink, nachrichtenSeitLetztem } = analysiereBisherigeHinweise(messages);
-      const genugAbstand = nachrichtenSeitLetztem >= 25;
+      const genugAbstand = nachrichtenSeitLetztem >= 15;
       const nochNichtZuViele = anzahl < 3;
       const imFenster = messages.length >= 40;
       const zwangAbSechzig = messages.length >= 60 && anzahl === 0;
@@ -167,10 +171,18 @@ export async function POST(req: Request) {
       }
     }
 
-    await supabase.from("chat_logs").insert({
+    // Log in Supabase (Admin-Client, da diese serverseitige Speicherung
+    // keinen Nutzer-Sitzungskontext hat und RLS sonst den Insert stillschweigend
+    // verwerfen würde)
+    const { error: logError } = await supabaseAdmin.from("chat_logs").insert({
       session_id: sessionId,
       messages: [...messages, { role: "assistant", content: finalReply }]
     });
+
+    if (logError) {
+      console.error("Chat-Log konnte nicht gespeichert werden:", logError);
+      Sentry.captureException(new Error(`Chat-Log Speicherfehler: ${logError.message}`));
+    }
 
     return NextResponse.json({ reply: finalReply });
 

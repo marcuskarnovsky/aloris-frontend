@@ -3,12 +3,17 @@ import { OpenAI } from "openai";
 import { buildSystemPrompt } from "@/lib/prompts";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { refineWithClaude } from "@/lib/llm/claudeRefiner";
+import { holeClaudeAntwort } from "@/lib/llm/claudeOrchestrator";
 import * as Sentry from "@sentry/nextjs";
 
 const client = new OpenAI({
   apiKey: process.env.AZURE_OPENAI_API_KEY!,
   baseURL: "https://aloris-projekt-resource.services.ai.azure.com/openai/v1/",
 });
+
+// SCHALTER: "azure" (Standard, auch wenn die Variable fehlt) oder "claude".
+// Umschalten in Vercel unter Environment Variables, kein neuer Deploy nötig.
+const CHAT_PROVIDER = process.env.CHAT_PROVIDER || "azure";
 
 // Unsichtbare Marker (Zero-Width-Zeichen), um in der bereits gespeicherten
 // Nachrichten-Historie zu erkennen, wie oft und ob mit Buchungslink der
@@ -73,9 +78,10 @@ function analysiereBisherigeHinweise(messages: any[]): {
   return { anzahl, ersterMitLink, nachrichtenSeitLetztem };
 }
 
-// Ruhige Ausweich-Antworten, falls Azure die Anfrage aus Sicherheitsgründen blockiert
-// (z. B. starke Wortwahl in Kombination mit einem emotional aufgeladenen Thema).
-// Damit der Coachee NIE eine technische Fehlermeldung sieht.
+// Ruhige Ausweich-Antworten, falls der Chat-Provider die Anfrage aus
+// Sicherheits- oder technischen Gründen nicht beantworten kann
+// (z. B. Azure Content-Filter, oder Bedrock/Claude-Fehler). Damit der
+// Coachee NIE eine technische Fehlermeldung sieht.
 function getAusweichantwort(): string {
   const antworten = [
     "Ich bin gerade kurz hängen geblieben. Magst du das, was du gesagt hast, nochmal in anderen Worten beschreiben?",
@@ -110,36 +116,58 @@ export async function POST(req: Request) {
     let rawReply: string;
     let vomFilterBlockiert = false;
 
-    try {
-      // API-Aufruf an Azure OpenAI
-      const completion = await client.chat.completions.create({
-        model: "gpt-4o-2",
-        messages: [
-          { role: "system", content: systemPrompt },
-          ...messages
-        ],
-      });
-      rawReply = completion.choices[0].message.content || "Keine Antwort.";
-    } catch (azureFehler: any) {
-      const istContentFilter =
-        azureFehler?.code === "content_filter" || azureFehler?.error?.code === "content_filter";
-
-      if (istContentFilter) {
-        console.error(
-          "Azure Content-Filter ausgelöst:",
-          JSON.stringify(azureFehler?.error?.innererror?.content_filter_result || azureFehler)
-        );
+    if (CHAT_PROVIDER === "claude") {
+      // -----------------------------------------------------------------
+      // NEUER PFAD: reine 3-Claude-Architektur über AWS Bedrock (eu-central-1)
+      // Haiku klassifiziert -> Sonnet ODER Opus antwortet -> Prüfung passiert
+      // bereits innerhalb von holeClaudeAntwort() (Haiku prüft Sonnet per
+      // Stichprobe, Opus prüft sich selbst).
+      // -----------------------------------------------------------------
+      try {
+        const lastUserMessage = getLastUserMessage(messages);
+        const { reply } = await holeClaudeAntwort(systemPrompt, messages, lastUserMessage);
+        rawReply = reply;
+      } catch (claudeFehler: any) {
+        console.error("Claude/Bedrock Fehler:", claudeFehler);
+        Sentry.captureException(claudeFehler);
         rawReply = getAusweichantwort();
         vomFilterBlockiert = true;
-      } else {
-        throw azureFehler;
+      }
+    } else {
+      // -----------------------------------------------------------------
+      // BESTEHENDER PFAD: Azure OpenAI + Haiku-Supervisor (unverändert)
+      // -----------------------------------------------------------------
+      try {
+        const completion = await client.chat.completions.create({
+          model: "gpt-4o-2",
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...messages
+          ],
+        });
+        rawReply = completion.choices[0].message.content || "Keine Antwort.";
+      } catch (azureFehler: any) {
+        const istContentFilter =
+          azureFehler?.code === "content_filter" || azureFehler?.error?.code === "content_filter";
+
+        if (istContentFilter) {
+          console.error(
+            "Azure Content-Filter ausgelöst:",
+            JSON.stringify(azureFehler?.error?.innererror?.content_filter_result || azureFehler)
+          );
+          rawReply = getAusweichantwort();
+          vomFilterBlockiert = true;
+        } else {
+          throw azureFehler;
+        }
       }
     }
 
-    // 1. Claude-Supervision: Systemische Qualität prüfen (überspringen bei Ausweich-Antwort,
-    // da diese bereits feststeht und nicht weiter geprüft werden muss)
+    // Claude-Supervision (Azure-Pfad): Systemische Qualität prüfen (überspringen
+    // bei Ausweich-Antwort, da diese bereits feststeht). Im Claude-Pfad entfällt
+    // dieser Schritt hier, da die Prüfung bereits Teil von holeClaudeAntwort() war.
     let finalReply = rawReply;
-    if (!vomFilterBlockiert) {
+    if (CHAT_PROVIDER !== "claude" && !vomFilterBlockiert) {
       const lastUserMessage = getLastUserMessage(messages);
       finalReply = await refineWithClaude(rawReply, lastUserMessage);
     }

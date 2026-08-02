@@ -52,7 +52,10 @@ export default function ActivatePage() {
     return (
       <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", background: "#16302b" }}>
         <div style={{ background: "#f2f1ec", padding: "40px", borderRadius: "12px", width: "100%", maxWidth: "400px", textAlign: "center" }}>
-          <h1 style={{ color: "#16302b", marginBottom: "20px" }}>ALORIS</h1>
+          <h1 style={{ color: "#16302b", marginBottom: "2px" }}>ALORIS</h1>
+          <p style={{ textAlign: "center", color: "#b8860b", fontSize: "12px", fontWeight: 700, letterSpacing: "2px", marginTop: 0, marginBottom: "18px", textTransform: "uppercase" }}>
+            AI Coach
+          </p>
           <p style={{ color: "#333" }}>Invalid link. / Ungültiger Link.</p>
           <a href="/start" style={{ color: "#16302b", textDecoration: "underline" }}>Back to start / Zurück zum Start</a>
         </div>
@@ -62,12 +65,26 @@ export default function ActivatePage() {
 
   return (
     <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", background: "#16302b" }}>
+      <style>{`
+        input.aloris-input:-webkit-autofill,
+        input.aloris-input:-webkit-autofill:hover,
+        input.aloris-input:-webkit-autofill:focus {
+          -webkit-text-fill-color: #1a1a1a !important;
+          -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+          box-shadow: 0 0 0px 1000px #ffffff inset !important;
+          caret-color: #1a1a1a !important;
+        }
+      `}</style>
       <div style={{ background: "#f2f1ec", padding: "40px", borderRadius: "12px", width: "100%", maxWidth: "400px", boxShadow: "0 4px 20px rgba(0,0,0,0.3)", textAlign: "center" }}>
-        <h1 style={{ color: "#16302b", marginBottom: "10px", fontSize: "28px", fontWeight: "300" }}>ALORIS</h1>
+        <h1 style={{ color: "#16302b", marginBottom: "2px", fontSize: "28px", fontWeight: "300" }}>ALORIS</h1>
+        <p style={{ textAlign: "center", color: "#b8860b", fontSize: "12px", fontWeight: 700, letterSpacing: "2px", marginTop: 0, marginBottom: "18px", textTransform: "uppercase" }}>
+          AI Coach
+        </p>
         <p style={{ marginBottom: "30px", color: "#666", fontSize: "16px" }}>Deutsch, English, Français, Español, العربية, ...</p>
 
         <input
           type="text"
+          className="aloris-input"
           placeholder="..."
           value={spracheEingabe}
           onChange={(e) => setSpracheEingabe(e.target.value)}

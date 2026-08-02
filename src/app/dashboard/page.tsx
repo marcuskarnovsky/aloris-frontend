@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, createElement } from "react";
 import { supabase } from "@/lib/supabase";
 import LebensradKarte from "@/components/LebensradKarte";
 import LebensradAnsicht from "@/components/LebensradAnsicht";
@@ -8,27 +8,26 @@ import { IMPRESSUM_DE, IMPRESSUM_EN, DATENSCHUTZ_DE, DATENSCHUTZ_EN } from "@/li
 type Msg = { role: "user" | "assistant"; content: string };
 type LebensradAnlass = "onboarding" | "manuell" | "erinnerung";
 
-// Erkennt http(s)-Links in einem Text und macht sie antippbar,
-// ohne den restlichen Text zu verändern.
+// Erkennt http(s)-Links in einem Text und macht sie antippbar.
+// Nutzt createElement statt JSX, damit das Link-Element beim
+// Kopieren/Einfügen des Codes nicht versehentlich verloren geht.
 function renderMitLinks(text: string, linkFarbe: string) {
   const urlRegex = /(https?:\/\/[^\s]+)/g;
   const teile = text.split(urlRegex);
-  // Bei split() mit einer Erfassungsgruppe liegen die gefundenen URLs
-  // immer an den ungeraden Positionen (1, 3, 5, ...) im Ergebnis-Array.
   return teile.map((teil, i) =>
-    i % 2 === 1 ? (
-      
-        key={i}
-        href={teil}
-        target="_blank"
-        rel="noopener noreferrer"
-        style={{ color: linkFarbe, textDecoration: "underline", wordBreak: "break-all" }}
-      >
-        {teil}
-      </a>
-    ) : (
-      <span key={i}>{teil}</span>
-    )
+    i % 2 === 1
+      ? createElement(
+          "a",
+          {
+            key: i,
+            href: teil,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            style: { color: linkFarbe, textDecoration: "underline", wordBreak: "break-all" },
+          },
+          teil
+        )
+      : createElement("span", { key: i }, teil)
   );
 }
 
@@ -212,8 +211,8 @@ export default function Page() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          messages: neueMessages, 
+        body: JSON.stringify({
+          messages: neueMessages,
           language: sprache,
           sessionId: sessionId
         }),
@@ -367,25 +366,40 @@ export default function Page() {
           display: inline-block;
           animation: aloris-bounce 1.2s infinite ease-in-out;
         }
+        input.aloris-input:-webkit-autofill,
+        input.aloris-input:-webkit-autofill:hover,
+        input.aloris-input:-webkit-autofill:focus {
+          -webkit-text-fill-color: #1a1a1a !important;
+          -webkit-box-shadow: 0 0 0px 1000px #ffffff inset !important;
+          box-shadow: 0 0 0px 1000px #ffffff inset !important;
+          caret-color: #1a1a1a !important;
+        }
       `}</style>
 
       <div style={{ background: helligkeit, width: "100%", maxWidth: "800px", height: "85vh", borderRadius: "12px", boxShadow: "0 4px 20px rgba(0,0,0,0.3)", display: "flex", flexDirection: "column", position: "relative", overflow: "hidden" }}>
 
         <div style={{ padding: "20px", borderBottom: "1px solid #ddd", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <h1 style={{ margin: 0, fontSize: "20px", color: "#16302b", letterSpacing: "2px", fontWeight: "normal" }}>ALORIS</h1>
+          <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
+            <h1 style={{ margin: 0, fontSize: "20px", color: "#16302b", letterSpacing: "2px", fontWeight: "normal" }}>ALORIS</h1>
+            <span style={{ fontSize: "10px", color: "#b8860b", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase" }}>AI Coach</span>
+          </div>
           {bereit && zahnrad}
         </div>
 
         {spracheUnbekannt ? (
           <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", padding: "40px", textAlign: "center" }}>
-            <h1 style={{ color: "#16302b", marginBottom: "10px", fontSize: "28px", fontWeight: "300" }}>ALORIS</h1>
+            <h1 style={{ color: "#16302b", marginBottom: "2px", fontSize: "28px", fontWeight: "300" }}>ALORIS</h1>
+            <p style={{ textAlign: "center", color: "#b8860b", fontSize: "12px", fontWeight: 700, letterSpacing: "2px", marginTop: 0, marginBottom: "20px", textTransform: "uppercase" }}>
+              AI Coach
+            </p>
             <p style={{ marginBottom: "30px", color: "#666", fontSize: "16px" }}>Deutsch, English, Français, Español, العربية, ...</p>
             <input
               type="text"
+              className="aloris-input"
               placeholder="..."
               value={spracheEingabe}
               onChange={(e) => setSpracheEingabe(e.target.value)}
-              style={{ padding: "12px", width: "100%", maxWidth: "300px", borderRadius: "8px", border: "1px solid #ccc", marginBottom: "20px", fontSize: "16px" }}
+              style={{ padding: "12px", width: "100%", maxWidth: "300px", borderRadius: "8px", border: "1px solid #ccc", marginBottom: "20px", fontSize: "16px", background: "#ffffff", color: "#1a1a1a", WebkitTextFillColor: "#1a1a1a", colorScheme: "light" }}
               onKeyDown={(e) => e.key === "Enter" && spracheFestlegen()}
             />
             <button
@@ -440,6 +454,7 @@ export default function Page() {
               <div style={{ display: "flex", gap: "10px" }}>
                 <input
                   type="text"
+                  className="aloris-input"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && senden()}

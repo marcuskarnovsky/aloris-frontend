@@ -4,6 +4,8 @@ import { buildSystemPrompt } from "@/lib/prompts";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { refineWithClaude } from "@/lib/llm/claudeRefiner";
 import * as Sentry from "@sentry/nextjs";
+import { holeAngemeldetenNutzer } from "@/lib/supabaseServer";
+import { bereinigeNachrichten, speichereGespraech } from "@/lib/gespraechSpeicher";
 
 const client = new OpenAI({
   apiKey: process.env.AZURE_OPENAI_API_KEY!,
@@ -184,7 +186,30 @@ export async function POST(req: Request) {
       Sentry.captureException(new Error(`Chat-Log Speicherfehler: ${logError.message}`));
     }
 
-    return NextResponse.json({ reply: finalReply });
+    // Gesprächsstand des angemeldeten Nutzers speichern, damit er nach Abmeldung,
+    // Gerätewechsel oder Ablauf der Sitzung im alten Gespräch weitermachen kann.
+    // Die unsichtbare Start-Nachricht "Hallo" wird dabei nicht mitgespeichert,
+    // weil der Coachee sie auch im Chat nie sieht.
+    let gespeichertAm: string | null = null;
+    try {
+      const userId = await holeAngemeldetenNutzer();
+      if (userId && sessionId) {
+        const sichtbar = [...messages, { role: "assistant", content: finalReply }];
+        const ohneStart =
+          sichtbar.length === 2 && sichtbar[0].role === "user" && sichtbar[0].content === "Hallo"
+            ? sichtbar.slice(1)
+            : sichtbar;
+        const sauber = bereinigeNachrichten(ohneStart);
+        if (sauber) {
+          gespeichertAm = await speichereGespraech(userId, String(sessionId), String(language || ""), sauber);
+        }
+      }
+    } catch (speicherFehler) {
+      console.error("Gesprächsstand-Speicherfehler:", speicherFehler);
+      Sentry.captureException(speicherFehler);
+    }
+
+    return NextResponse.json({ reply: finalReply, gespeichertAm });
 
   } catch (error) {
     console.error("API Fehler:", error);

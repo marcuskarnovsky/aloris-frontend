@@ -54,24 +54,16 @@ export default function Page() {
   const [zeigeLebensrad, setZeigeLebensrad] = useState(false);
   const [lebensradAnlass, setLebensradAnlass] = useState<LebensradAnlass>("onboarding");
 
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [gespeichertAm, setGespeichertAm] = useState<string | null>(null);
+  const [speichertGerade, setSpeichertGerade] = useState(false);
+  const [speicherHinweis, setSpeicherHinweis] = useState("");
 
-  useEffect(() => {
-    const gespeichert = localStorage.getItem("aloris_chat");
-    if (gespeichert) {
-      try {
-        const data = JSON.parse(gespeichert);
-        if (data.started) {
-          setBereit(true);
-          setSprache(data.sprache || "");
-          setMessages(data.messages || []);
-          setSessionId(data.sessionId || crypto.randomUUID());
-        }
-      } catch (e) {
-        console.error("Fehler beim Laden des Speichers:", e);
-      }
-    }
-  }, []);
+  const [kuendigungOffen, setKuendigungOffen] = useState(false);
+  const [kuendigungLaeuft, setKuendigungLaeuft] = useState(false);
+  const [kuendigungFehler, setKuendigungFehler] = useState("");
+  const [kuendigung, setKuendigung] = useState<{ gekuendigt: boolean; endetAm: string | null; bestaetigtAm?: string } | null>(null);
+
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     async function ladeNutzer() {
@@ -102,17 +94,74 @@ export default function Page() {
         !!naechsteErinnerung &&
         new Date(naechsteErinnerung) <= new Date();
 
-      const gespeichertesChat = localStorage.getItem("aloris_chat");
-
       if (erinnerungFaellig) {
         localStorage.removeItem("aloris_chat");
         starteNeuesGespraech(gefundeneSprache || "en", true);
-      } else if (!gespeichertesChat) {
-        if (gefundeneSprache) {
-          starteNeuesGespraech(gefundeneSprache);
-        } else {
-          setSpracheUnbekannt(true);
+        return;
+      }
+
+      // 1. Gespeicherten Stand vom Server holen (gilt auf jedem Gerät)
+      let serverStand: any = null;
+      try {
+        const res = await fetch("/api/gespraech");
+        if (res.ok) {
+          const d = await res.json();
+          serverStand = d.stand;
         }
+      } catch (e) {
+        console.error("Gespeichertes Gespräch konnte nicht geladen werden:", e);
+      }
+
+      // 2. Stand aus diesem Browser nur nehmen, wenn er zu diesem Nutzer gehört
+      let lokalerStand: any = null;
+      try {
+        const roh = localStorage.getItem("aloris_chat");
+        if (roh) {
+          const d = JSON.parse(roh);
+          if (d.started && d.userId === uid) {
+            lokalerStand = d;
+          } else {
+            localStorage.removeItem("aloris_chat");
+          }
+        }
+      } catch (e) {
+        console.error("Fehler beim Laden des Speichers:", e);
+      }
+
+      const serverNachrichten: Msg[] = Array.isArray(serverStand?.messages) ? serverStand.messages : [];
+      const lokaleNachrichten: Msg[] = Array.isArray(lokalerStand?.messages) ? lokalerStand.messages : [];
+
+      if (serverNachrichten.length > 0) {
+        // Server hat den aktuellsten Stand -> dort weitermachen
+        setSprache(serverStand.sprache || gefundeneSprache || "");
+        setSessionId(serverStand.session_id || crypto.randomUUID());
+        setMessages(serverNachrichten);
+        setGespeichertAm(serverStand.gespeichert_am || null);
+        setSpracheUnbekannt(false);
+        setBereit(true);
+      } else if (lokaleNachrichten.length > 0) {
+        // Nur im Browser vorhanden (z. B. von vor dieser Umstellung) -> übernehmen
+        const sid = lokalerStand.sessionId || crypto.randomUUID();
+        setSprache(lokalerStand.sprache || gefundeneSprache || "");
+        setSessionId(sid);
+        setMessages(lokaleNachrichten);
+        setSpracheUnbekannt(false);
+        setBereit(true);
+        try {
+          const res = await fetch("/api/gespraech", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ messages: lokaleNachrichten, sessionId: sid, sprache: lokalerStand.sprache || gefundeneSprache || "" }),
+          });
+          const d = await res.json();
+          if (res.ok && d.gespeichertAm) setGespeichertAm(d.gespeichertAm);
+        } catch (e) {
+          console.error("Übernahme in den Server-Speicher fehlgeschlagen:", e);
+        }
+      } else if (gefundeneSprache) {
+        starteNeuesGespraech(gefundeneSprache);
+      } else {
+        setSpracheUnbekannt(true);
       }
     }
     ladeNutzer();
@@ -122,10 +171,10 @@ export default function Page() {
     if (bereit) {
       localStorage.setItem(
         "aloris_chat",
-        JSON.stringify({ started: true, sprache, messages, sessionId })
+        JSON.stringify({ started: true, sprache, messages, sessionId, userId: userId || undefined })
       );
     }
-  }, [bereit, sprache, messages, sessionId]);
+  }, [bereit, sprache, messages, sessionId, userId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo(0, scrollRef.current.scrollHeight);
@@ -189,6 +238,7 @@ export default function Page() {
         }),
       });
       const data = await res.json();
+      if (data.gespeichertAm) setGespeichertAm(data.gespeichertAm);
       setMessages([{ role: "assistant", content: data.reply || "Keine Antwort erhalten." }]);
     } catch (e) {
       console.error("Start-Fehler:", e);
@@ -218,6 +268,7 @@ export default function Page() {
         }),
       });
       const data = await res.json();
+      if (data.gespeichertAm) setGespeichertAm(data.gespeichertAm);
       setMessages([
         ...neueMessages,
         { role: "assistant", content: data.reply || data.error || "Keine Antwort erhalten." },
@@ -273,6 +324,7 @@ export default function Page() {
         }),
       });
       const data = await res.json();
+      if (data.gespeichertAm) setGespeichertAm(data.gespeichertAm);
       setMessages([
         ...messages,
         { role: "assistant", content: data.reply || data.error || "Keine Antwort erhalten." },
@@ -295,8 +347,14 @@ export default function Page() {
     setSettingsOffen(false);
   }
 
-  function neuStarten() {
+  async function neuStarten() {
     localStorage.removeItem("aloris_chat");
+    try {
+      await fetch("/api/gespraech", { method: "DELETE" });
+    } catch (e) {
+      console.error("Alter Gesprächsstand konnte nicht gelöscht werden:", e);
+    }
+    setGespeichertAm(null);
     setMessages([]);
     setSessionId("");
     setSettingsOffen(false);
@@ -313,6 +371,79 @@ export default function Page() {
       setBereit(false);
       setSpracheUnbekannt(true);
     }
+  }
+
+  function formatSpeicherzeit(iso: string | null): string {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    const heute = new Date();
+    const gleicherTag = d.toDateString() === heute.toDateString();
+    return gleicherTag
+      ? d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  }
+
+  async function speichernJetzt() {
+    if (!bereit || messages.length === 0 || speichertGerade || laedt) return;
+    setSpeichertGerade(true);
+    setSpeicherHinweis("");
+    try {
+      const res = await fetch("/api/gespraech", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages, sessionId, sprache }),
+      });
+      const d = await res.json();
+      if (res.ok && d.gespeichertAm) {
+        setGespeichertAm(d.gespeichertAm);
+        setSpeicherHinweis("Gespeichert ✓");
+      } else {
+        setSpeicherHinweis("Nicht gespeichert");
+      }
+    } catch (e) {
+      console.error("Speichern-Fehler:", e);
+      setSpeicherHinweis("Nicht gespeichert");
+    } finally {
+      setSpeichertGerade(false);
+      setTimeout(() => setSpeicherHinweis(""), 4000);
+    }
+  }
+
+  async function kuendigungLaden() {
+    try {
+      const res = await fetch("/api/kuendigen");
+      if (!res.ok) return;
+      const d = await res.json();
+      if (d.abo) setKuendigung({ gekuendigt: !!d.gekuendigt, endetAm: d.endetAm || null });
+    } catch (e) {
+      console.error("Kündigungs-Status nicht ladbar:", e);
+    }
+  }
+
+  async function kuendigenBestaetigt() {
+    setKuendigungLaeuft(true);
+    setKuendigungFehler("");
+    try {
+      const res = await fetch("/api/kuendigen", { method: "POST" });
+      const d = await res.json();
+      if (res.ok && d.gekuendigt) {
+        setKuendigung({ gekuendigt: true, endetAm: d.endetAm || null, bestaetigtAm: d.bestaetigtAm });
+      } else {
+        setKuendigungFehler(d.error || "Die Kündigung konnte nicht ausgeführt werden. Bitte versuche es später erneut.");
+      }
+    } catch (e) {
+      console.error("Kündigungs-Fehler:", e);
+      setKuendigungFehler("Verbindungsfehler. Bitte versuche es später erneut.");
+    } finally {
+      setKuendigungLaeuft(false);
+    }
+  }
+
+  function formatDatum(iso: string | null | undefined): string {
+    if (!iso) return "";
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? "" : d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
   }
 
   async function abmelden() {
@@ -334,7 +465,7 @@ export default function Page() {
 
   const zahnrad = (
     <button
-      onClick={() => setSettingsOffen(true)}
+      onClick={() => { setSettingsOffen(true); kuendigungLaden(); }}
       title="Einstellungen"
       style={{
         position: "absolute",
@@ -348,6 +479,32 @@ export default function Page() {
       }}
     >
       ⚙️
+    </button>
+  );
+
+  const speicherKnopf = (
+    <button
+      onClick={speichernJetzt}
+      disabled={speichertGerade || laedt}
+      title={gespeichertAm ? `Zuletzt gespeichert: ${formatSpeicherzeit(gespeichertAm)} - antippen zum Speichern` : "Gespräch jetzt speichern"}
+      style={{
+        background: "none",
+        border: "1px solid #b8860b",
+        color: "#16302b",
+        borderRadius: "14px",
+        padding: "4px 10px",
+        fontSize: "12px",
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+      }}
+    >
+      {speichertGerade
+        ? "Speichert…"
+        : speicherHinweis
+        ? speicherHinweis
+        : gespeichertAm
+        ? `💾 Gespeichert ${formatSpeicherzeit(gespeichertAm)}`
+        : "💾 Gespräch speichern"}
     </button>
   );
 
@@ -383,7 +540,12 @@ export default function Page() {
             <h1 style={{ margin: 0, fontSize: "20px", color: "#16302b", letterSpacing: "2px", fontWeight: "normal" }}>ALORIS</h1>
             <span style={{ fontSize: "10px", color: "#b8860b", fontWeight: 700, letterSpacing: "1px", textTransform: "uppercase" }}>AI Coach</span>
           </div>
-          {bereit && zahnrad}
+          {bereit && (
+            <>
+              <div style={{ marginRight: "40px" }}>{speicherKnopf}</div>
+              {zahnrad}
+            </>
+          )}
         </div>
 
         {spracheUnbekannt ? (
@@ -475,8 +637,12 @@ export default function Page() {
 
         {settingsOffen && (
           <div style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.5)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 10 }}>
-            <div style={{ background: "#fff", padding: "30px", borderRadius: "12px", width: "90%", maxWidth: "400px" }}>
+            <div style={{ background: "#fff", padding: "30px", borderRadius: "12px", width: "90%", maxWidth: "400px", maxHeight: "90%", overflowY: "auto" }}>
               <h3 style={{ marginTop: 0, color: "#16302b" }}>Einstellungen</h3>
+
+              <p style={{ margin: "0 0 16px", fontSize: "13px", color: "#666" }}>
+                {gespeichertAm ? `Gespräch zuletzt gespeichert: ${formatSpeicherzeit(gespeichertAm)}` : "Gespräch noch nicht gespeichert."}
+              </p>
 
               <div style={{ marginBottom: "20px" }}>
                 <label style={{ display: "block", marginBottom: "8px", fontWeight: "bold" }}>Schriftgröße</label>
@@ -491,10 +657,18 @@ export default function Page() {
                 </div>
               </div>
 
+              <button onClick={speichernJetzt} disabled={speichertGerade || laedt} style={{ width: "100%", padding: "12px", background: "#16302b", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer", marginBottom: "10px" }}>{speichertGerade ? "Speichert…" : speicherHinweis || "Gespräch speichern"}</button>
               <button onClick={() => { setZeige("lebensrad"); setSettingsOffen(false); }} style={{ width: "100%", padding: "12px", background: "#eee", color: "#16302b", border: "1px solid #ccc", borderRadius: "8px", cursor: "pointer", marginBottom: "10px" }}>Mein Lebensrad</button>
               <button onClick={lebensradManuellOeffnen} style={{ width: "100%", padding: "12px", background: "#eee", color: "#16302b", border: "1px solid #ccc", borderRadius: "8px", cursor: "pointer", marginBottom: "10px" }}>Lebensrad neu ausfüllen</button>
               <button onClick={neuStarten} style={{ width: "100%", padding: "12px", background: "#d9534f", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer", marginBottom: "10px", fontWeight: "bold" }}>Gespräch neu starten</button>
               <button onClick={abmelden} style={{ width: "100%", padding: "12px", background: "#eee", color: "#16302b", border: "1px solid #ccc", borderRadius: "8px", cursor: "pointer", marginBottom: "10px" }}>Abmelden</button>
+              {kuendigung?.gekuendigt ? (
+                <p style={{ margin: "0 0 10px", fontSize: "13px", color: "#666", textAlign: "center" }}>
+                  Dein Abo ist gekündigt{kuendigung.endetAm ? `. Du kannst ALORIS bis zum ${formatDatum(kuendigung.endetAm)} nutzen.` : "."}
+                </p>
+              ) : (
+                <button onClick={() => { setKuendigungFehler(""); setKuendigungOffen(true); }} style={{ width: "100%", padding: "12px", background: "#fff", color: "#a33", border: "1px solid #d9534f", borderRadius: "8px", cursor: "pointer", marginBottom: "10px" }}>Abo kündigen</button>
+              )}
               <button onClick={() => setSettingsOffen(false)} style={{ width: "100%", padding: "12px", background: "#eee", color: "#333", border: "none", borderRadius: "8px", cursor: "pointer" }}>Schließen</button>
             </div>
           </div>
@@ -503,8 +677,39 @@ export default function Page() {
 
       <div style={{ position: "fixed", bottom: "10px", width: "100%", textAlign: "center", color: "rgba(255,255,255,0.5)", fontSize: "12px" }}>
         <span style={{ cursor: "pointer", margin: "0 10px" }} onClick={() => setZeige("impressum")}>Impressum</span> |
-        <span style={{ cursor: "pointer", margin: "0 10px" }} onClick={() => setZeige("datenschutz")}>Datenschutz</span>
+        <span style={{ cursor: "pointer", margin: "0 10px" }} onClick={() => setZeige("datenschutz")}>Datenschutz</span> |
+        <span style={{ cursor: "pointer", margin: "0 10px" }} onClick={() => { setKuendigungFehler(""); setKuendigungOffen(true); kuendigungLaden(); }}>Kündigen</span> |
+        <span style={{ cursor: "pointer", margin: "0 10px" }} onClick={abmelden}>Abmelden</span>
       </div>
+
+      {kuendigungOffen && (
+        <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.8)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 30, padding: "20px" }}>
+          <div style={{ background: "#fff", padding: "30px", borderRadius: "12px", width: "100%", maxWidth: "420px", maxHeight: "90vh", overflowY: "auto" }}>
+            {kuendigung?.gekuendigt ? (
+              <>
+                <h3 style={{ marginTop: 0, color: "#16302b" }}>Kündigung bestätigt</h3>
+                <p style={{ color: "#333", lineHeight: 1.5 }}>
+                  Deine Kündigung ist eingegangen{kuendigung.bestaetigtAm ? ` (${new Date(kuendigung.bestaetigtAm).toLocaleString("de-DE")})` : ""}.
+                  {kuendigung.endetAm ? ` Du kannst ALORIS noch bis zum ${formatDatum(kuendigung.endetAm)} nutzen. Danach endet dein Zugang, und es wird nichts mehr abgebucht.` : " Dein Zugang endet zum Ende des bezahlten Zeitraums, danach wird nichts mehr abgebucht."}
+                </p>
+                <button onClick={() => setKuendigungOffen(false)} style={{ width: "100%", padding: "12px", background: "#16302b", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer" }}>Schließen</button>
+              </>
+            ) : (
+              <>
+                <h3 style={{ marginTop: 0, color: "#16302b" }}>Abo kündigen?</h3>
+                <p style={{ color: "#333", lineHeight: 1.5 }}>
+                  Wenn du jetzt kündigst, endet dein Abo zum Ende des bezahlten Zeitraums. Bis dahin kannst du ALORIS ganz normal weiter nutzen. Danach wird nichts mehr abgebucht.
+                </p>
+                {kuendigungFehler && <p style={{ color: "#a33", fontSize: "14px" }}>{kuendigungFehler}</p>}
+                <button onClick={kuendigenBestaetigt} disabled={kuendigungLaeuft} style={{ width: "100%", padding: "12px", background: "#d9534f", color: "#fff", border: "none", borderRadius: "8px", cursor: "pointer", marginBottom: "10px", fontWeight: "bold" }}>
+                  {kuendigungLaeuft ? "Einen Moment…" : "Jetzt kündigen"}
+                </button>
+                <button onClick={() => setKuendigungOffen(false)} disabled={kuendigungLaeuft} style={{ width: "100%", padding: "12px", background: "#eee", color: "#333", border: "none", borderRadius: "8px", cursor: "pointer" }}>Abbrechen</button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {zeige !== "" && (
          <div style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, background: "rgba(0,0,0,0.8)", display: "flex", justifyContent: "center", alignItems: "center", zIndex: 20 }}>

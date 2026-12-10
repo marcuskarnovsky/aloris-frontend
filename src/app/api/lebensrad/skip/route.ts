@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { holeAngemeldetenNutzer } from "@/lib/supabaseServer";
 
 export async function POST(req: Request) {
   try {
-    const { userId, modus } = await req.json();
+    const { modus } = await req.json();
+    const userId = await holeAngemeldetenNutzer();
     if (!userId) {
-      return NextResponse.json({ error: "userId ist erforderlich." }, { status: 400 });
+      return NextResponse.json({ error: "Nicht angemeldet." }, { status: 401 });
     }
 
     // modus "erinnerung"/"manuell": Status bleibt unverändert (bereits "erledigt"

@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { holeAngemeldetenNutzer } from "@/lib/supabaseServer";
 
 export async function POST(req: Request) {
   try {
-    const { userId, lang } = await req.json();
+    const { lang } = await req.json();
+    const userId = await holeAngemeldetenNutzer();
+    if (!userId) {
+      return NextResponse.json({ error: "Nicht angemeldet." }, { status: 401 });
+    }
 
-    if (!userId || !lang || typeof lang !== "string" || lang.trim() === "") {
-      return NextResponse.json({ error: "userId und lang sind erforderlich." }, { status: 400 });
+    if (!lang || typeof lang !== "string" || lang.trim() === "") {
+      return NextResponse.json({ error: "lang ist erforderlich." }, { status: 400 });
     }
 
     const { error } = await supabaseAdmin

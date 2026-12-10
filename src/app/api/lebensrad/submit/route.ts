@@ -1,13 +1,18 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { holeAngemeldetenNutzer } from "@/lib/supabaseServer";
 import { berechneNaechsteErinnerung } from "@/lib/lebensradErinnerung";
 
 export async function POST(req: Request) {
   try {
-    const { userId, werte } = await req.json();
+    const { werte } = await req.json();
+    const userId = await holeAngemeldetenNutzer();
+    if (!userId) {
+      return NextResponse.json({ error: "Nicht angemeldet." }, { status: 401 });
+    }
 
-    if (!userId || !werte) {
-      return NextResponse.json({ error: "userId und werte sind erforderlich." }, { status: 400 });
+    if (!werte) {
+      return NextResponse.json({ error: "werte sind erforderlich." }, { status: 400 });
     }
 
     // Prüfen, ob es der allererste Lebensrad-Eintrag dieses Nutzers ist

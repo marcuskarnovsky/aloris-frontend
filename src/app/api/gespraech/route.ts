@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { holeAngemeldetenNutzer } from "@/lib/supabaseServer";
-import { bereinigeNachrichten, speichereGespraech } from "@/lib/gespraechSpeicher";
+import { bereinigeNachrichten, speichereGespraech, entschluesseleNachrichten } from "@/lib/gespraechSpeicher";
 
 // Lädt den zuletzt gespeicherten Gesprächsstand des angemeldeten Nutzers.
 export async function GET() {
@@ -21,7 +21,13 @@ export async function GET() {
     return NextResponse.json({ error: "Laden nicht möglich." }, { status: 500 });
   }
 
-  return NextResponse.json({ stand: data ?? null });
+  if (!data) return NextResponse.json({ stand: null });
+  try {
+    return NextResponse.json({ stand: { ...data, messages: entschluesseleNachrichten(data.messages) } });
+  } catch (e) {
+    console.error("Gespräch konnte nicht entschlüsselt werden:", e);
+    return NextResponse.json({ error: "Laden nicht möglich." }, { status: 500 });
+  }
 }
 
 // "Jetzt speichern": speichert den Stand, den der Browser gerade anzeigt.

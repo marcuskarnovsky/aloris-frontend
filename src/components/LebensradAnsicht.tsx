@@ -69,7 +69,7 @@ export default function LebensradAnsicht({ userId, sprache }: { userId: string; 
   useEffect(() => {
     async function laden() {
       try {
-        const res = await fetch(`/api/lebensrad/verlauf?userId=${userId}`);
+        const res = await fetch(`/api/lebensrad/verlauf`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Fehler beim Laden.");
         setEintraege(data.eintraege || []);

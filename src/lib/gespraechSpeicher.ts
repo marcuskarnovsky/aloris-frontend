@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { verschluessle, entschluessle } from "@/lib/verschluesselung";
 
 export type GespraechsNachricht = { role: "user" | "assistant"; content: string };
 
@@ -32,7 +33,8 @@ export async function speichereGespraech(
       user_id: userId,
       session_id: sessionId,
       sprache,
-      messages,
+      // Nachrichten als ein verschlüsselter Text (wenn Schlüssel gesetzt), sonst wie bisher
+      messages: verschluesselt(messages),
       gespeichert_am: jetzt,
     },
     { onConflict: "user_id" }
@@ -42,4 +44,18 @@ export async function speichereGespraech(
     return null;
   }
   return jetzt;
+}
+
+function verschluesselt(messages: GespraechsNachricht[]): unknown {
+  const klar = JSON.stringify(messages);
+  const v = verschluessle(klar);
+  return v === klar ? messages : v;
+}
+
+// Gegenstück beim Laden: liefert die Nachrichten immer als Liste zurück.
+export function entschluesseleNachrichten(gespeichert: unknown): GespraechsNachricht[] {
+  if (typeof gespeichert === "string") {
+    return JSON.parse(entschluessle(gespeichert));
+  }
+  return Array.isArray(gespeichert) ? (gespeichert as GespraechsNachricht[]) : [];
 }

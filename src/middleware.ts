@@ -4,7 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 const supabaseUrl = "https://lrgoqzwhbmgyiouhbzem.supabase.co";
 const supabaseAnonKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxyZ29xendoYm1neWlvdWhiemVtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk3Nzg1NTMsImV4cCI6MjA5NTM1NDU1M30.w4Ihoa_sCV53jFcG5zOZi_-hzlB-G8EwuTRAE3s9H7k";
 
-const PUBLIC_PATHS = ["/login", "/start", "/set-password", "/activate", "/api/checkout", "/api/activate", "/api/webhooks/stripe", "/api/keepalive"];
+const PUBLIC_PATHS = ["/login", "/start", "/set-password", "/activate", "/api/checkout", "/api/activate", "/api/webhooks/stripe", "/api/keepalive", "/api/health"];
 
 function createSupabaseForMiddleware(request: NextRequest) {
   let response = NextResponse.next({ request: { headers: request.headers } });

@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { holeAngemeldetenNutzer } from "@/lib/supabaseServer";
 
-export async function GET(req: Request) {
+export async function GET() {
   try {
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get("userId");
-
+    const userId = await holeAngemeldetenNutzer();
     if (!userId) {
-      return NextResponse.json({ error: "userId ist erforderlich." }, { status: 400 });
+      return NextResponse.json({ error: "Nicht angemeldet." }, { status: 401 });
     }
 
     const { data, error } = await supabaseAdmin

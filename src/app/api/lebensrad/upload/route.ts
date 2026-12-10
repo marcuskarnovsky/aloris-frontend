@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { holeAngemeldetenNutzer } from "@/lib/supabaseServer";
 import { OpenAI } from "openai";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { berechneNaechsteErinnerung } from "@/lib/lebensradErinnerung";
@@ -23,10 +24,13 @@ export async function POST(req: Request) {
   try {
     const formData = await req.formData();
     const datei = formData.get("foto") as File | null;
-    const userId = formData.get("userId") as string | null;
+    const userId = await holeAngemeldetenNutzer();
+    if (!userId) {
+      return NextResponse.json({ error: "Nicht angemeldet." }, { status: 401 });
+    }
 
-    if (!datei || !userId) {
-      return NextResponse.json({ error: "Foto und userId sind erforderlich." }, { status: 400 });
+    if (!datei) {
+      return NextResponse.json({ error: "Foto ist erforderlich." }, { status: 400 });
     }
 
     // Foto in Base64 umwandeln, für die KI-Analyse
